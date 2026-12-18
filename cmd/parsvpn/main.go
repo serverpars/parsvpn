@@ -446,11 +446,11 @@ Exact domain (example.com): resolved now through the tunnel DNS (the profile
 must be connected), then pinned domain→IP with a /32 route. Give [ip] to pin
 a fixed address without resolving.
 
-Wildcard (*.example.com): matches every subdomain (www., api., …) but not the
-apex. Each subdomain is resolved through the tunnel DNS when it is looked up,
-and its own answer IP is routed via the tunnel — names keep their real
-addresses. No connection needed to add one. Giving [ip] instead pins every
-subdomain to that one address.
+Wildcard (*.example.com): matches the domain itself and every subdomain
+(www., api., …). Each name is resolved through the tunnel DNS when it is
+looked up, and its own answer IP is routed via the tunnel — names keep their
+real addresses. No connection needed to add one. Giving [ip] instead pins
+all of them to that one address.
 
   --www   also pin www.<domain> to the same IP (exact domains only)`,
 		Args: cobra.RangeArgs(2, 3),
@@ -640,7 +640,7 @@ func cmdSplit() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			hadPreset := p.SplitTunnel.BypassPreset != ""
+			hadPreset := p.SplitTunnel.BypassPreset
 			before := append([]string(nil), p.SplitTunnel.IPRanges...)
 			if err := p.SetSplitMode(args[1]); err != nil {
 				return err
@@ -648,9 +648,10 @@ func cmdSplit() *cobra.Command {
 			if err := saveProfileAndReload(p); err != nil {
 				return err
 			}
-			msg := fmt.Sprintf("profile %s mode=%s", p.Name, p.EffectiveMode())
-			if p.EffectiveMode() == profile.SplitModeInclude && hadPreset {
-				msg += " (cleared bypass preset)"
+			msg := fmt.Sprintf("profile %s mode=%s (%d ranges, %d hosts)", p.Name, p.EffectiveMode(),
+				len(p.SplitTunnel.IPRanges), len(p.SplitTunnel.HostOverrides))
+			if p.EffectiveMode() == profile.SplitModeInclude && hadPreset != "" {
+				msg += " (preset " + hadPreset + " kept for exclude mode)"
 			}
 			if dnsRouteNote := profile.DNSRoutesChangeNote(before, p.SplitTunnel.IPRanges, p.DNS...); dnsRouteNote != "" {
 				msg += " (" + dnsRouteNote + ")"

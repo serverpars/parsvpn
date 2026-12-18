@@ -55,6 +55,16 @@ type SplitTunnel struct {
 	// IPRanges are tunnel destinations (include) or bypass destinations (exclude).
 	IPRanges      []string       `json:"ip_ranges"`
 	HostOverrides []HostOverride `json:"host_overrides"`
+	// Parked holds the inactive mode's own ranges, hosts and preset, keyed by
+	// mode, so switching modes never turns tunnel routes into bypasses.
+	Parked map[string]SplitSpace `json:"parked_modes,omitempty"`
+}
+
+// SplitSpace is one mode's set of entries while that mode is not active.
+type SplitSpace struct {
+	BypassPreset  string         `json:"bypass_preset,omitempty"`
+	IPRanges      []string       `json:"ip_ranges,omitempty"`
+	HostOverrides []HostOverride `json:"host_overrides,omitempty"`
 }
 
 // Peer is a WireGuard peer. PersistentKeepalive is in seconds: 0/omitted uses
@@ -579,9 +589,8 @@ func RoutingDomainForOverride(domain string) string {
 	return "~" + domain
 }
 
-// SetSplitMode sets include|exclude.
-// Switching to include clears bypass_preset (presets only apply in exclude mode)
-// and ensures upstream DNS /32s are in ip_ranges so lookups can traverse the tunnel.
+// SetSplitMode sets include|exclude, swapping in that mode's own ranges, hosts
+// and preset (see switchMode). Switching to include ensures upstream DNS /32s are in ip_ranges so lookups can traverse the tunnel.
 // Switching to exclude strips resolver /32s from ip_ranges — in exclude mode those
 // entries become bypasses (stay on main) and commonly break DNS resolution.
 func (p *Profile) SetSplitMode(mode string) error {
@@ -589,7 +598,7 @@ func (p *Profile) SetSplitMode(mode string) error {
 	if mode != SplitModeInclude && mode != SplitModeExclude {
 		return fmt.Errorf("invalid mode %q (use include|exclude)", mode)
 	}
-	p.SplitTunnel.Mode = mode
+	p.switchMode(mode)
 	if mode == SplitModeInclude {
 		if p.SplitTunnel.BypassPreset != "" {
 			p.SplitTunnel.BypassPreset = ""
@@ -613,17 +622,46 @@ func (p *Profile) SetBypassPreset(name string) error {
 		if !preset.Exists(name) {
 			return fmt.Errorf("unknown bypass preset %q (builtins: ir, none — create custom with: parsvpn preset new %s)", name, name)
 		}
-		p.SplitTunnel.Mode = SplitModeExclude
+		p.switchMode(SplitModeExclude)
 		p.SplitTunnel.BypassPreset = name
 		p.StripResolverRoutes()
 		return nil
 	}
 	p.SplitTunnel.BypassPreset = ""
 	if p.EffectiveMode() == SplitModeExclude && len(p.SplitTunnel.IPRanges) == 0 {
-		p.SplitTunnel.Mode = SplitModeInclude
+		p.switchMode(SplitModeInclude)
+		p.SplitTunnel.BypassPreset = ""
 		return p.EnsureDNSRoutes()
 	}
 	return nil
+}
+
+// switchMode parks the current mode's ranges, hosts and preset and restores
+// the target mode's own: an include destination must not become an exclude
+// bypass (or the reverse) just because the mode changed.
+func (p *Profile) switchMode(mode string) {
+	st := &p.SplitTunnel
+	cur := p.EffectiveMode()
+	st.Mode = mode
+	if cur == mode {
+		return
+	}
+	if st.Parked == nil {
+		st.Parked = map[string]SplitSpace{}
+	}
+	st.Parked[cur] = SplitSpace{BypassPreset: st.BypassPreset, IPRanges: st.IPRanges, HostOverrides: st.HostOverrides}
+	next := st.Parked[mode]
+	delete(st.Parked, mode)
+	st.BypassPreset, st.IPRanges, st.HostOverrides = next.BypassPreset, next.IPRanges, next.HostOverrides
+	if st.BypassPreset != "" && !preset.Exists(st.BypassPreset) {
+		st.BypassPreset = "" // deleted while parked; Save would reject it
+	}
+	if st.IPRanges == nil {
+		st.IPRanges = []string{}
+	}
+	if st.HostOverrides == nil {
+		st.HostOverrides = []HostOverride{}
+	}
 }
 
 // UpstreamDNSHost returns the first IPv4 profile DNS server (resolver routes

@@ -342,14 +342,15 @@ func logAnswers(name, network string, in *dns.Msg) {
 }
 
 // matchOverride finds an exact domain pin, then the longest matching *.parent
-// wildcard. A nil IP with ok=true means a dynamic wildcard.
+// wildcard; *.parent also covers parent itself. A nil IP with ok=true means a
+// dynamic wildcard.
 func matchOverride(overrides map[string]net.IP, name string) (net.IP, bool) {
 	if ip, ok := overrides[name]; ok {
 		return ip, true
 	}
 	labels := strings.Split(name, ".")
 	// labels[i:] shrinks as i grows, so the first hit is the longest match.
-	for i := 1; i < len(labels); i++ {
+	for i := 0; i < len(labels); i++ {
 		wild := "*." + strings.Join(labels[i:], ".")
 		if ip, ok := overrides[wild]; ok {
 			return ip, true

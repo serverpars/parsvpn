@@ -123,7 +123,9 @@ func TestMatchOverrideWildcard(t *testing.T) {
 	}{
 		{"example.com", "10.0.0.1", true},
 		{"www.example.com", "", false},
-		{"github.com", "", false},
+		{"github.com", "10.0.0.2", true},
+		{"api.github.com", "10.0.0.3", true},
+		{"com", "", false},
 		{"www.github.com", "10.0.0.2", true},
 		{"a.b.github.com", "10.0.0.2", true},
 		{"v3.api.github.com", "10.0.0.3", true},

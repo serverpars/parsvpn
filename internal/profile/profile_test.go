@@ -416,32 +416,56 @@ func TestSetSplitModeDNSRouteToggle(t *testing.T) {
 			IPRanges: []string{"10.1.0.0/24", "8.8.8.8/32", "1.1.1.1/32"},
 		},
 	}
+	p.SplitTunnel.Parked = map[string]SplitSpace{
+		SplitModeExclude: {IPRanges: []string{"203.0.113.0/24", "8.8.8.8/32"}},
+	}
 	if err := p.SetSplitMode(SplitModeExclude); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range p.SplitTunnel.IPRanges {
-		if c == "8.8.8.8/32" || c == "1.1.1.1/32" {
-			t.Fatalf("resolver route should be stripped on exclude: %#v", p.SplitTunnel.IPRanges)
-		}
-	}
-	if len(p.SplitTunnel.IPRanges) != 1 || p.SplitTunnel.IPRanges[0] != "10.1.0.0/24" {
-		t.Fatalf("non-DNS routes should remain: %#v", p.SplitTunnel.IPRanges)
+	if len(p.SplitTunnel.IPRanges) != 1 || p.SplitTunnel.IPRanges[0] != "203.0.113.0/24" {
+		t.Fatalf("exclude should get its own bypasses minus the resolver: %#v", p.SplitTunnel.IPRanges)
 	}
 
+	p.SplitTunnel.IPRanges = []string{"10.1.0.0/24"} // include list minus the resolver
+	p.SplitTunnel.Parked[SplitModeInclude] = SplitSpace{IPRanges: []string{"10.1.0.0/24"}}
 	if err := p.SetSplitMode(SplitModeInclude); err != nil {
 		t.Fatal(err)
 	}
-	found := false
-	for _, c := range p.SplitTunnel.IPRanges {
-		if c == "8.8.8.8/32" {
-			found = true
-		}
-		if c == "1.1.1.1/32" {
-			t.Fatal("should not re-add unrelated 1.1.1.1 when DNS is 8.8.8.8")
-		}
+	if got := p.SplitTunnel.IPRanges; len(got) != 2 || got[0] != "10.1.0.0/24" || got[1] != "8.8.8.8/32" {
+		t.Fatalf("include should get its own routes plus the resolver: %#v", got)
 	}
-	if !found {
-		t.Fatalf("expected 8.8.8.8/32 after switch to include: %#v", p.SplitTunnel.IPRanges)
+}
+
+func TestSplitModesKeepSeparateEntries(t *testing.T) {
+	p := &Profile{
+		Name:       "r",
+		PrivateKey: "k",
+		Peers:      []Peer{{PublicKey: "p", AllowedIPs: []string{"0.0.0.0/0"}}},
+		SplitTunnel: SplitTunnel{
+			Mode:          SplitModeInclude,
+			IPRanges:      []string{"10.1.0.0/24", "1.1.1.1/32"},
+			HostOverrides: []HostOverride{{Domain: "*.t.me"}},
+		},
+	}
+	if err := p.SetBypassPreset("ir"); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.SplitTunnel.IPRanges) != 0 || len(p.SplitTunnel.HostOverrides) != 0 {
+		t.Fatalf("include entries leaked into exclude: %#v", p.SplitTunnel)
+	}
+	p.SplitTunnel.IPRanges = []string{"203.0.113.0/24"}
+	if err := p.SetSplitMode(SplitModeInclude); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.SplitTunnel.IPRanges; len(got) != 2 || got[0] != "10.1.0.0/24" || len(p.SplitTunnel.HostOverrides) != 1 {
+		t.Fatalf("include entries not restored: %#v", p.SplitTunnel)
+	}
+	if err := p.SetSplitMode(SplitModeExclude); err != nil {
+		t.Fatal(err)
+	}
+	st := p.SplitTunnel
+	if st.BypassPreset != "ir" || len(st.IPRanges) != 1 || st.IPRanges[0] != "203.0.113.0/24" {
+		t.Fatalf("exclude entries not restored: %#v", st)
 	}
 }
 
@@ -453,7 +477,7 @@ func TestSetBypassPresetStripsResolverRoutes(t *testing.T) {
 		DNS:        []string{"8.8.8.8"},
 		Peers:      []Peer{{PublicKey: "p", AllowedIPs: []string{"0.0.0.0/0"}}},
 		SplitTunnel: SplitTunnel{
-			Mode:     SplitModeInclude,
+			Mode:     SplitModeExclude,
 			IPRanges: []string{"8.8.8.8/32", "203.0.113.0/24"},
 		},
 	}

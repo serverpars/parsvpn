@@ -58,6 +58,7 @@ func (m *model) refreshPresetsList() {
 		}
 	}
 	m.editList.SetItems(items)
+	m.editList.SetStatusBarItemName("preset", "presets")
 	m.editList.Title = "Bypass presets"
 	delegate := list.NewDefaultDelegate()
 	delegate.ShowDescription = true
@@ -101,6 +102,7 @@ func (m *model) openPresetEntries(name string) (tea.Model, tea.Cmd) {
 		items = append(items, presetListItem{id: "_empty", title: "(empty)", desc: "press [a] to add IPs, CIDRs, or hosts"})
 	}
 	m.editList.SetItems(items)
+	m.editList.SetStatusBarItemName("entry", "entries yet — press a to add")
 	m.editList.Title = fmt.Sprintf("Preset — %s (%d)", p.Name, len(p.Entries))
 	delegate := list.NewDefaultDelegate()
 	delegate.ShowDescription = true

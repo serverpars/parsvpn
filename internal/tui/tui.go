@@ -100,6 +100,7 @@ type model struct {
 	updating      bool
 	needsReexec   bool
 	editProfile   string
+	editCursor    int // highlighted row in the edit menu
 	editList      list.Model
 	hostAlsoWWW   bool
 	trafficLines  []string
@@ -705,11 +706,44 @@ func (m model) updateAddPaste(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.addContent = content
 		m.pasteArea.Blur()
-		return m.beginNameInput("", "pasted")
+		return m.beginNameInput("", pastedName(content))
 	}
 	var cmd tea.Cmd
 	m.pasteArea, cmd = m.pasteArea.Update(msg)
 	return m, cmd
+}
+
+// pastedName suggests a name for pasted content: its JSON "name", else the
+// peer endpoint host (domain or IP) made name-safe, else "pasted".
+func pastedName(content string) string {
+	const fallback = "pasted"
+	p, err := profile.ImportBytes([]byte(content), fallback)
+	if err != nil {
+		return fallback
+	}
+	if p.Name != fallback {
+		return p.Name
+	}
+	name := strings.Trim(strings.Map(func(r rune) rune {
+		if r == '.' || r == '_' || r == '-' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z') || ('0' <= r && r <= '9') {
+			return r
+		}
+		return '-' // e.g. IPv6 colons
+	}, p.PrimaryEndpointHost()), "._-")
+	if len(name) > 64 {
+		name = name[:64]
+	}
+	if profile.ValidateName(name) != nil {
+		name = fallback
+	}
+	// Save overwrites, so never suggest a name that is already taken.
+	base := name
+	for i := 2; ; i++ {
+		if _, err := os.Stat(profile.Path(name)); err != nil {
+			return name
+		}
+		name = fmt.Sprintf("%s-%d", base, i)
+	}
 }
 
 func (m model) beginNameInput(path, defaultName string) (tea.Model, tea.Cmd) {
@@ -1073,7 +1107,14 @@ func (m model) viewBrowse() string {
 	panel := panelStyle.Width(panelWidth).Render(strings.TrimRight(detail.String(), "\n"))
 	body := lipgloss.JoinHorizontal(lipgloss.Top, m.list.View(), " ", panel)
 
-	help := m.help("[enter] Connect/disconnect  [a] Add  [e] Edit  [p] Presets  [s] Settings  [t] Traffic  [d] Delete  [/] Search  [q] Quit")
+	action := "Connect"
+	if m.status.Active && m.status.Profile == sel {
+		action = "Disconnect"
+	}
+	help := m.help("[enter] " + action + "  [a] Add  [e] Edit  [p] Presets  [s] Settings  [t] Traffic  [d] Delete  [/] Search  [q] Quit")
+	if sel == "" {
+		help = m.help("[a] Add profile  [p] Presets  [s] Settings  [q] Quit")
+	}
 	if m.updateVersion != "" {
 		help = m.help("[u] Install update") + "\n" + help
 	}

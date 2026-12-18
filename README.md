@@ -126,6 +126,8 @@ sudo parsvpn preset delete office-net
 
 > [!NOTE]
 > When the profile is connected, changes to routes, hosts, DNS or split mode are saved and applied immediately — no reconnect needed.
+>
+> Include and exclude mode each keep their own routes, hosts and preset. Switching modes puts the other mode's list aside and brings it back when you switch again, so tunnel routes never turn into bypasses.
 
 ## 🌐 DNS
 
@@ -146,7 +148,7 @@ With override **off**, system DNS is left alone: only pinned hosts are answered 
 
 ### Host pins
 
-Send specific hosts through the VPN. An exact domain is resolved through the tunnel's DNS, pinned, and its IP routed. A wildcard is dynamic: each subdomain is resolved through the tunnel DNS when it is looked up, and **its own** IP is routed — no shared address.
+Send specific hosts through the VPN. An exact domain is resolved through the tunnel's DNS, pinned, and its IP routed. A wildcard is dynamic and covers the domain itself too (`*.t.me` matches `t.me`): each name is resolved through the tunnel DNS when it is looked up, and **its own** IP is routed — no shared address.
 
 ```bash
 parsvpn host list office
